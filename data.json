@@ -1,49 +1,61 @@
 {
-  "generated_at": "2026-11-29T11:52:32.541087+00:00",
-  "subs": 338,
-  "views": 57268,
-  "video_count": 127,
-  "watch_hours": 1889.8,
+  "generated_at": "2026-12-03T02:08:48.625192+00:00",
+  "subs": 475,
+  "views": 69722,
+  "video_count": 130,
+  "watch_hours": 2300.8,
   "top_video_id": "s0tWaVGKwDc",
-  "top_video_views": 15394,
+  "top_video_views": 25439,
   "top_recent_video_id": "s0tWaVGKwDc",
-  "top_recent_video_views": 15394,
+  "top_recent_video_views": 25439,
   "monetization": {
     "shorts_tier": {
       "name": "Fan Funding Tier",
-      "subs_pct": 67.6,
-      "subs_current": 338,
+      "subs_pct": 95.0,
+      "subs_current": 475,
       "subs_target": 500,
-      "subs_remaining": 162,
+      "subs_remaining": 25,
       "note": "Unlocks memberships, Super Thanks and other fan funding (not ads). Also needs 3 public uploads in 90 days, plus 3,000 watch hours in 12 months or 3M Shorts views in 90 days.",
       "unlocked": false
     },
     "full_ypp": {
       "name": "Full Partner Program",
-      "subs_pct": 33.8,
-      "subs_current": 338,
+      "subs_pct": 47.5,
+      "subs_current": 475,
       "subs_target": 1000,
-      "subs_remaining": 662,
-      "hours_pct": 47.2,
-      "hours_current": 1889.8,
+      "subs_remaining": 525,
+      "hours_pct": 57.5,
+      "hours_current": 2300.8,
       "hours_target": 4000,
-      "hours_remaining": 2110.2,
+      "hours_remaining": 1699.2,
       "note": "Both bars need to hit 100% to unlock ads on regular videos (or 10M Shorts views in 90 days instead of watch hours). Watch hours here are a rough estimate \u2014 check YouTube Studio for the real number.",
       "unlocked": false
     }
   },
   "milestones": {
     "sub_goal": 500,
-    "subs_to_go": 162,
-    "subs_pct": 67.6,
+    "subs_to_go": 25,
+    "subs_pct": 95.0,
     "sub_goal_label": "500",
     "view_goal": 100000,
-    "views_to_go": 42732,
-    "views_pct": 57.3,
+    "views_to_go": 30278,
+    "views_pct": 69.7,
     "view_goal_label": "100K"
   },
-  "pep_talk": "Your views just jumped 15,185 in a week\u2014that's serious momentum, keep riding it!",
+  "pep_talk": "Your channel just gained 21,950 views this week\u2014that's incredible momentum, Zayden!",
   "recent_comments": [
+    {
+      "id": "UgzqP0TGErJDtLaLTX14AaABAg",
+      "author": "@DetourMaster",
+      "author_url": "http://www.youtube.com/@DetourMaster",
+      "text": "\ud83d\ude02",
+      "video_id": "1sw0IryH95w",
+      "video_title": "One word: Bombs",
+      "published": "2026-12-01T03:29:20Z",
+      "relative": "1 day ago",
+      "url": "https://www.youtube.com/watch?v=1sw0IryH95w&lc=UgzqP0TGErJDtLaLTX14AaABAg",
+      "likes": 1
+    },
     {
       "id": "Ugw6NSBx6go-Ha1RLBh4AaABAg",
       "author": "@Arishleft",
@@ -52,20 +64,8 @@
       "video_id": "ZUZ07iVMSgU",
       "video_title": "I built a theme park!",
       "published": "2026-11-28T10:26:05Z",
-      "relative": "1 day ago",
+      "relative": "4 days ago",
       "url": "https://www.youtube.com/watch?v=ZUZ07iVMSgU&lc=Ugw6NSBx6go-Ha1RLBh4AaABAg",
-      "likes": 1
-    },
-    {
-      "id": "UgxVevXCjSl-eVbfETl4AaABAg",
-      "author": "@larrymonsterjack",
-      "author_url": "http://www.youtube.com/@larrymonsterjack",
-      "text": "",
-      "video_id": "wNTjjOfiR_w",
-      "video_title": "Waterpark simulator=bad influence",
-      "published": "2026-11-26T12:21:21Z",
-      "relative": "2 days ago",
-      "url": "https://www.youtube.com/watch?v=wNTjjOfiR_w&lc=UgxVevXCjSl-eVbfETl4AaABAg",
       "likes": 2
     },
     {
@@ -76,7 +76,7 @@
       "video_id": "ZUZ07iVMSgU",
       "video_title": "I built a theme park!",
       "published": "2026-11-26T12:17:54Z",
-      "relative": "2 days ago",
+      "relative": "6 days ago",
       "url": "https://www.youtube.com/watch?v=ZUZ07iVMSgU&lc=UgyCQrzt7EqTp3iBbxR4AaABAg",
       "likes": 1
     },
@@ -88,7 +88,7 @@
       "video_id": "ZUZ07iVMSgU",
       "video_title": "I built a theme park!",
       "published": "2026-11-25T17:36:57Z",
-      "relative": "3 days ago",
+      "relative": "7 days ago",
       "url": "https://www.youtube.com/watch?v=ZUZ07iVMSgU&lc=UgyglF9If58L_On_WIx4AaABAg",
       "likes": 0
     },
@@ -100,7 +100,7 @@
       "video_id": "ZUZ07iVMSgU",
       "video_title": "I built a theme park!",
       "published": "2026-11-24T02:37:49Z",
-      "relative": "5 days ago",
+      "relative": "8 days ago",
       "url": "https://www.youtube.com/watch?v=ZUZ07iVMSgU&lc=Ugy3U2pTpHXYNtJn3eB4AaABAg",
       "likes": 2
     }
