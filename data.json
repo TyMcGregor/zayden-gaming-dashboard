@@ -1,18 +1,18 @@
 {
-  "generated_at": "2026-12-04T13:46:34.588999+00:00",
-  "subs": 533,
-  "views": 74239,
-  "video_count": 130,
-  "watch_hours": 2449.9,
+  "generated_at": "2026-12-06T11:49:48.555094+00:00",
+  "subs": 575,
+  "views": 76555,
+  "video_count": 132,
+  "watch_hours": 2526.3,
   "top_video_id": "s0tWaVGKwDc",
-  "top_video_views": 29661,
+  "top_video_views": 29616,
   "top_recent_video_id": "s0tWaVGKwDc",
-  "top_recent_video_views": 29661,
+  "top_recent_video_views": 29616,
   "monetization": {
     "shorts_tier": {
       "name": "Fan Funding Tier",
       "subs_pct": 100.0,
-      "subs_current": 533,
+      "subs_current": 575,
       "subs_target": 500,
       "subs_remaining": 0,
       "note": "Unlocks memberships, Super Thanks and other fan funding (not ads). Also needs 3 public uploads in 90 days, plus 3,000 watch hours in 12 months or 3M Shorts views in 90 days.",
@@ -20,29 +20,29 @@
     },
     "full_ypp": {
       "name": "Full Partner Program",
-      "subs_pct": 53.3,
-      "subs_current": 533,
+      "subs_pct": 57.5,
+      "subs_current": 575,
       "subs_target": 1000,
-      "subs_remaining": 467,
-      "hours_pct": 61.2,
-      "hours_current": 2449.9,
+      "subs_remaining": 425,
+      "hours_pct": 63.2,
+      "hours_current": 2526.3,
       "hours_target": 4000,
-      "hours_remaining": 1550.1,
+      "hours_remaining": 1473.7,
       "note": "Both bars need to hit 100% to unlock ads on regular videos (or 10M Shorts views in 90 days instead of watch hours). Watch hours here are a rough estimate \u2014 check YouTube Studio for the real number.",
       "unlocked": false
     }
   },
   "milestones": {
     "sub_goal": 1000,
-    "subs_to_go": 467,
-    "subs_pct": 53.3,
+    "subs_to_go": 425,
+    "subs_pct": 57.5,
     "sub_goal_label": "1K",
     "view_goal": 100000,
-    "views_to_go": 25761,
-    "views_pct": 74.2,
+    "views_to_go": 23445,
+    "views_pct": 76.6,
     "view_goal_label": "100K"
   },
-  "pep_talk": "Your channel crushed it with 24,023 new views this week\u2014keep that momentum going!",
+  "pep_talk": "Your channel exploded with 19,287 views this week\u2014that's incredible momentum, Zayden!",
   "recent_comments": [
     {
       "id": "UgwwNQEX9aZFnfNxm4R4AaABAg",
@@ -52,9 +52,9 @@
       "video_id": "lYWnm5uXBtI",
       "video_title": "DetourMaster car jump arena!",
       "published": "2026-12-03T02:16:52Z",
-      "relative": "1 day ago",
+      "relative": "3 days ago",
       "url": "https://www.youtube.com/watch?v=lYWnm5uXBtI&lc=UgwwNQEX9aZFnfNxm4R4AaABAg",
-      "likes": 0
+      "likes": 1
     },
     {
       "id": "UgzqP0TGErJDtLaLTX14AaABAg",
@@ -64,7 +64,7 @@
       "video_id": "1sw0IryH95w",
       "video_title": "One word: Bombs",
       "published": "2026-12-01T03:29:20Z",
-      "relative": "3 days ago",
+      "relative": "5 days ago",
       "url": "https://www.youtube.com/watch?v=1sw0IryH95w&lc=UgzqP0TGErJDtLaLTX14AaABAg",
       "likes": 1
     },
@@ -76,19 +76,19 @@
       "video_id": "ZUZ07iVMSgU",
       "video_title": "I built a theme park!",
       "published": "2026-11-28T10:26:05Z",
-      "relative": "6 days ago",
+      "relative": "8 days ago",
       "url": "https://www.youtube.com/watch?v=ZUZ07iVMSgU&lc=Ugw6NSBx6go-Ha1RLBh4AaABAg",
       "likes": 2
     },
     {
       "id": "UgyCQrzt7EqTp3iBbxR4AaABAg",
-      "author": "@larrymonsterjack",
-      "author_url": "http://www.youtube.com/@larrymonsterjack",
+      "author": "@DetourMasterShort",
+      "author_url": "http://www.youtube.com/@DetourMasterShort",
       "text": "",
       "video_id": "ZUZ07iVMSgU",
       "video_title": "I built a theme park!",
       "published": "2026-11-26T12:17:54Z",
-      "relative": "8 days ago",
+      "relative": "9 days ago",
       "url": "https://www.youtube.com/watch?v=ZUZ07iVMSgU&lc=UgyCQrzt7EqTp3iBbxR4AaABAg",
       "likes": 1
     },
@@ -100,7 +100,7 @@
       "video_id": "ZUZ07iVMSgU",
       "video_title": "I built a theme park!",
       "published": "2026-11-25T17:36:57Z",
-      "relative": "8 days ago",
+      "relative": "10 days ago",
       "url": "https://www.youtube.com/watch?v=ZUZ07iVMSgU&lc=UgyglF9If58L_On_WIx4AaABAg",
       "likes": 0
     }
