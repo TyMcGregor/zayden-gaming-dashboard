@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-09T16:34:54.851116+00:00",
-  "subs": 785,
-  "views": 77467,
+  "generated_at": "2026-12-11T19:27:28.101708+00:00",
+  "subs": 902,
+  "views": 77867,
   "video_count": 133,
-  "watch_hours": 2556.4,
+  "watch_hours": 2569.6,
   "top_video_id": "s0tWaVGKwDc",
   "top_video_views": 29627,
   "top_recent_video_id": "s0tWaVGKwDc",
@@ -12,7 +12,7 @@
     "shorts_tier": {
       "name": "Fan Funding Tier",
       "subs_pct": 100.0,
-      "subs_current": 785,
+      "subs_current": 902,
       "subs_target": 500,
       "subs_remaining": 0,
       "note": "Unlocks memberships, Super Thanks and other fan funding (not ads). Also needs 3 public uploads in 90 days, plus 3,000 watch hours in 12 months or 3M Shorts views in 90 days.",
@@ -20,30 +20,42 @@
     },
     "full_ypp": {
       "name": "Full Partner Program",
-      "subs_pct": 78.5,
-      "subs_current": 785,
+      "subs_pct": 90.2,
+      "subs_current": 902,
       "subs_target": 1000,
-      "subs_remaining": 215,
-      "hours_pct": 63.9,
-      "hours_current": 2556.4,
+      "subs_remaining": 98,
+      "hours_pct": 64.2,
+      "hours_current": 2569.6,
       "hours_target": 4000,
-      "hours_remaining": 1443.6,
+      "hours_remaining": 1430.4,
       "note": "Both bars need to hit 100% to unlock ads on regular videos (or 10M Shorts views in 90 days instead of watch hours). Watch hours here are a rough estimate \u2014 check YouTube Studio for the real number.",
       "unlocked": false
     }
   },
   "milestones": {
     "sub_goal": 1000,
-    "subs_to_go": 215,
-    "subs_pct": 78.5,
+    "subs_to_go": 98,
+    "subs_pct": 90.2,
     "sub_goal_label": "1K",
     "view_goal": 100000,
-    "views_to_go": 22533,
-    "views_pct": 77.5,
+    "views_to_go": 22133,
+    "views_pct": 77.9,
     "view_goal_label": "100K"
   },
-  "pep_talk": "Your channel just gained 7,745 views this week \u2013 that's serious momentum building toward even bigger things!",
+  "pep_talk": "Your channel just grew by 3,628 views this week\u2014keep that momentum rolling toward 1000 subscribers!",
   "recent_comments": [
+    {
+      "id": "UgzlOZtRPJcq0-tXWdV4AaABAg",
+      "author": "@DetourMaster",
+      "author_url": "http://www.youtube.com/@DetourMaster",
+      "text": "",
+      "video_id": "j8X3CKlHM0U",
+      "video_title": "Who will Win the Demoliton Derby Challenge? | Brick Rigs",
+      "published": "2026-12-11T14:11:38Z",
+      "relative": "5 hrs ago",
+      "url": "https://www.youtube.com/watch?v=j8X3CKlHM0U&lc=UgzlOZtRPJcq0-tXWdV4AaABAg",
+      "likes": 1
+    },
     {
       "id": "UgwnHL0oziQqD-mMnKB4AaABAg",
       "author": "@DetourMaster",
@@ -52,7 +64,7 @@
       "video_id": "j8X3CKlHM0U",
       "video_title": "Who will Win the Demoliton Derby Challenge? | Brick Rigs",
       "published": "2026-12-07T03:25:30Z",
-      "relative": "2 days ago",
+      "relative": "4 days ago",
       "url": "https://www.youtube.com/watch?v=j8X3CKlHM0U&lc=UgwnHL0oziQqD-mMnKB4AaABAg",
       "likes": 1
     },
@@ -64,7 +76,7 @@
       "video_id": "4uM7oq-ZXro",
       "video_title": "Huggy and Elmo found my dinner!? | Garrys mod",
       "published": "2026-12-06T22:28:07Z",
-      "relative": "2 days ago",
+      "relative": "4 days ago",
       "url": "https://www.youtube.com/watch?v=4uM7oq-ZXro&lc=UgzM5nPOTrl_552GY1x4AaABAg",
       "likes": 1
     },
@@ -76,7 +88,7 @@
       "video_id": "lYWnm5uXBtI",
       "video_title": "DetourMaster car jump arena!",
       "published": "2026-12-03T02:16:52Z",
-      "relative": "6 days ago",
+      "relative": "8 days ago",
       "url": "https://www.youtube.com/watch?v=lYWnm5uXBtI&lc=UgwwNQEX9aZFnfNxm4R4AaABAg",
       "likes": 1
     },
@@ -88,21 +100,9 @@
       "video_id": "1sw0IryH95w",
       "video_title": "One word: Bombs",
       "published": "2026-12-01T03:29:20Z",
-      "relative": "8 days ago",
+      "relative": "10 days ago",
       "url": "https://www.youtube.com/watch?v=1sw0IryH95w&lc=UgzqP0TGErJDtLaLTX14AaABAg",
       "likes": 1
-    },
-    {
-      "id": "Ugw6NSBx6go-Ha1RLBh4AaABAg",
-      "author": "@Arishleft",
-      "author_url": "http://www.youtube.com/@Arishleft",
-      "text": "hi",
-      "video_id": "ZUZ07iVMSgU",
-      "video_title": "I built a theme park!",
-      "published": "2026-11-28T10:26:05Z",
-      "relative": "11 days ago",
-      "url": "https://www.youtube.com/watch?v=ZUZ07iVMSgU&lc=Ugw6NSBx6go-Ha1RLBh4AaABAg",
-      "likes": 2
     }
   ]
 }
