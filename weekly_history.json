@@ -1,12 +1,5 @@
 [
   {
-    "generated_at": "2026-11-11T10:53:26.066167+00:00",
-    "subs": 168,
-    "views": 40871,
-    "video_count": 124,
-    "watch_hours": 1348.7
-  },
-  {
     "generated_at": "2026-11-13T10:55:05.722368+00:00",
     "subs": 168,
     "views": 40973,
@@ -96,5 +89,12 @@
     "views": 77867,
     "video_count": 133,
     "watch_hours": 2569.6
+  },
+  {
+    "generated_at": "2026-12-13T17:33:35.162940+00:00",
+    "subs": 997,
+    "views": 78476,
+    "video_count": 133,
+    "watch_hours": 2589.7
   }
 ]
