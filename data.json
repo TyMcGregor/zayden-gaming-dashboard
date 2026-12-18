@@ -1,18 +1,18 @@
 {
-  "generated_at": "2026-12-16T14:18:12.307759+00:00",
-  "subs": 1180,
-  "views": 79650,
+  "generated_at": "2026-12-18T09:30:33.623472+00:00",
+  "subs": 1290,
+  "views": 80631,
   "video_count": 136,
-  "watch_hours": 2628.5,
+  "watch_hours": 2660.8,
   "top_video_id": "s0tWaVGKwDc",
-  "top_video_views": 29636,
+  "top_video_views": 29638,
   "top_recent_video_id": "s0tWaVGKwDc",
-  "top_recent_video_views": 29636,
+  "top_recent_video_views": 29638,
   "monetization": {
     "shorts_tier": {
       "name": "Fan Funding Tier",
       "subs_pct": 100.0,
-      "subs_current": 1180,
+      "subs_current": 1290,
       "subs_target": 500,
       "subs_remaining": 0,
       "note": "Unlocks memberships, Super Thanks and other fan funding (not ads). Also needs 3 public uploads in 90 days, plus 3,000 watch hours in 12 months or 3M Shorts views in 90 days.",
@@ -21,29 +21,41 @@
     "full_ypp": {
       "name": "Full Partner Program",
       "subs_pct": 100.0,
-      "subs_current": 1180,
+      "subs_current": 1290,
       "subs_target": 1000,
       "subs_remaining": 0,
-      "hours_pct": 65.7,
-      "hours_current": 2628.5,
+      "hours_pct": 66.5,
+      "hours_current": 2660.8,
       "hours_target": 4000,
-      "hours_remaining": 1371.5,
+      "hours_remaining": 1339.2,
       "note": "Both bars need to hit 100% to unlock ads on regular videos (or 10M Shorts views in 90 days instead of watch hours). Watch hours here are a rough estimate \u2014 check YouTube Studio for the real number.",
       "unlocked": false
     }
   },
   "milestones": {
     "sub_goal": 2500,
-    "subs_to_go": 1320,
-    "subs_pct": 47.2,
+    "subs_to_go": 1210,
+    "subs_pct": 51.6,
     "sub_goal_label": "2.5K",
     "view_goal": 100000,
-    "views_to_go": 20350,
-    "views_pct": 79.7,
+    "views_to_go": 19369,
+    "views_pct": 80.6,
     "view_goal_label": "100K"
   },
-  "pep_talk": "Your views jumped 2183 this week\u2014that's serious momentum building toward your next big milestone!",
+  "pep_talk": "Your views jumped 2764 this week\u2014keep creating awesome content and you'll hit 2500 subs before you know it!",
   "recent_comments": [
+    {
+      "id": "UgxD3tt7PN3rsCMaRyZ4AaABAg",
+      "author": "@DetourMaster",
+      "author_url": "http://www.youtube.com/@DetourMaster",
+      "text": "Yo wanna play tomorrow or",
+      "video_id": "mUNoZQ-W8gY",
+      "video_title": "AI vehicles are following me around the City!!! | BeamNG.drive",
+      "published": "2026-12-18T04:37:02Z",
+      "relative": "4 hrs ago",
+      "url": "https://www.youtube.com/watch?v=mUNoZQ-W8gY&lc=UgxD3tt7PN3rsCMaRyZ4AaABAg",
+      "likes": 1
+    },
     {
       "id": "UgyBrJeFli4g6Rr95hh4AaABAg",
       "author": "@DetourMaster",
@@ -52,9 +64,9 @@
       "video_id": "mUNoZQ-W8gY",
       "video_title": "AI vehicles are following me around the City!!! | BeamNG.drive",
       "published": "2026-12-16T01:51:44Z",
-      "relative": "12 hrs ago",
+      "relative": "2 days ago",
       "url": "https://www.youtube.com/watch?v=mUNoZQ-W8gY&lc=UgyBrJeFli4g6Rr95hh4AaABAg",
-      "likes": 1
+      "likes": 2
     },
     {
       "id": "UgzH494vFHsxzaGVQWR4AaABAg",
@@ -64,7 +76,7 @@
       "video_id": "IDH-0735B1A",
       "video_title": "AHHHH",
       "published": "2026-12-16T01:49:25Z",
-      "relative": "12 hrs ago",
+      "relative": "2 days ago",
       "url": "https://www.youtube.com/watch?v=IDH-0735B1A&lc=UgzH494vFHsxzaGVQWR4AaABAg",
       "likes": 1
     },
@@ -76,7 +88,7 @@
       "video_id": "qUBl_tivEE0",
       "video_title": "MACH SPEED BABY!!!!!!!",
       "published": "2026-12-15T03:44:35Z",
-      "relative": "1 day ago",
+      "relative": "3 days ago",
       "url": "https://www.youtube.com/watch?v=qUBl_tivEE0&lc=UgwesQZU8QHk90xxHQp4AaABAg",
       "likes": 1
     },
@@ -88,20 +100,8 @@
       "video_id": "qUBl_tivEE0",
       "video_title": "MACH SPEED BABY!!!!!!!",
       "published": "2026-12-14T04:20:58Z",
-      "relative": "2 days ago",
+      "relative": "4 days ago",
       "url": "https://www.youtube.com/watch?v=qUBl_tivEE0&lc=UgyHsGgLSWwtcq6-i354AaABAg",
-      "likes": 1
-    },
-    {
-      "id": "Ugx29MQw1nJ8drBzWOB4AaABAg",
-      "author": "@Sercutlarruesdarries",
-      "author_url": "http://www.youtube.com/@Sercutlarruesdarries",
-      "text": "Bryce like:",
-      "video_id": "qUBl_tivEE0",
-      "video_title": "MACH SPEED BABY!!!!!!!",
-      "published": "2026-12-14T04:18:25Z",
-      "relative": "2 days ago",
-      "url": "https://www.youtube.com/watch?v=qUBl_tivEE0&lc=Ugx29MQw1nJ8drBzWOB4AaABAg",
       "likes": 1
     }
   ]
