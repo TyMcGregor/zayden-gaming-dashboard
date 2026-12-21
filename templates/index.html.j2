@@ -24,6 +24,9 @@
   </header>
 
   <main>
+{% if demo %}
+    <div class="demo-banner">DESIGN PREVIEW · sample numbers, not real channel data</div>
+{% endif %}
 
     <!-- ========================= PLAYER PROFILE ========================= -->
     <section class="panel player-card">
@@ -70,11 +73,197 @@
         </div>
         <div class="stat-tile watch">
           <div class="icon">⏱</div>
-          <div class="label">Watch Hours <span class="est">(est.)</span></div>
+          <div class="label">Watch Hours {% if hours_real %}<span class="est">(12 mo · long videos)</span>{% else %}<span class="est">(est.)</span>{% endif %}</div>
           <div class="value" data-count="{{ watch_hours }}" data-decimals="1">0</div>
           <div class="delta {{ delta_watch_class }}">{{ delta_watch_text }}</div>
         </div>
       </div>
+    </section>
+
+    <!-- ========================= ROAD TO MONETIZATION ========================= -->
+    {% set m = monetization %}
+    <section>
+      <div class="section-title">Boss Fight · Road to Monetization</div>
+
+      {% if m.in_ypp %}
+      <div class="panel boss-banner won">
+        <div class="boss-big">🏆 MONETIZED</div>
+        <div class="boss-sub">You're in the YouTube Partner Program. Keep uploading to keep it.</div>
+      </div>
+      {% elif m.before_change %}
+      <div class="panel boss-banner">
+        <div class="boss-timer">
+          <div class="boss-days">{{ m.days_left }}</div>
+          <div class="boss-days-label">days left</div>
+        </div>
+        <div class="boss-text">
+          <div class="boss-big">The boss gets harder on {{ m.change_date_label }}</div>
+          <div class="boss-sub">
+            Right now you need <b>{{ m.hours_goal | commas }}</b> watch hours. After {{ m.change_date_label }},
+            new channels need <b>{{ m.hours_new_goal | commas }}</b>. Get in before then and you only need half as many.
+          </div>
+          {% if m.per_day_needed %}
+          <div class="boss-pace">
+            ⏱ To make it: about <b>{{ m.per_day_needed }}</b> watch hours a day, every day, until the deadline.
+          </div>
+          {% elif m.requirements_ready %}
+          <div class="boss-pace good">✅ You hit the numbers! Dad can apply in YouTube Studio → Earn right now.</div>
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
+
+      <div class="monet-grid">
+        <div class="panel monet-card {% if m.requirements_ready %}unlocked{% endif %}">
+          <div class="monet-head">
+            <span class="monet-name">Full Partner Program · Ad money</span>
+            {% if m.requirements_ready %}<span class="monet-badge unlocked">NUMBERS HIT</span>
+            {% else %}<span class="monet-badge">{{ m.hours_pct }}% there</span>{% endif %}
+          </div>
+          <div class="monet-bar-row">
+            <div class="monet-bar-label">Subscribers</div>
+            <div class="monet-bar"><div class="monet-fill" data-target="{{ m.subs_pct }}" style="width:0%"></div></div>
+            <div class="monet-num">{{ m.subs | commas }} / 1,000</div>
+          </div>
+          <div class="monet-bar-row">
+            <div class="monet-bar-label">Watch hours{% if not m.hours_real %} (est.){% endif %}</div>
+            <div class="monet-bar"><div class="monet-fill alt" data-target="{{ m.hours_pct }}" style="width:0%"></div></div>
+            <div class="monet-num">{{ m.hours | commas }} / {{ m.hours_goal | commas }}</div>
+          </div>
+          <div class="monet-or">— or the Shorts route —</div>
+          <div class="monet-bar-row">
+            <div class="monet-bar-label">Shorts views (90 days)</div>
+            <div class="monet-bar"><div class="monet-fill" data-target="{{ m.shorts_pct }}" style="width:0%"></div></div>
+            <div class="monet-num">{% if m.shorts_views is not none %}{{ m.shorts_views | commas }}{% else %}?{% endif %} / {{ (m.shorts_goal / 1000000) | int }}M</div>
+          </div>
+          <div class="monet-note">
+            {% if m.hours_real %}
+              Watch hours count only long videos (not Shorts) from the last 12 months, so old views slowly drop off.
+              YouTube Studio's Earn tab has the official number.
+            {% else %}
+              ⚠ This watch-hour number is a rough guess. Dad: finish the analytics sign-in in the setup guide to show the real one.
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="panel monet-card checklist-card">
+          <div class="monet-head">
+            <span class="monet-name">Unlock checklist</span>
+            <span class="monet-badge {% if m.all_done %}unlocked{% endif %}">
+              {{ m.zayden_done + m.dad_done }} / {{ m.zayden_total + m.dad_total }} done
+            </span>
+          </div>
+          {% for who in ["Zayden", "Dad"] %}
+          <div class="check-group">
+            <div class="check-who">{% if who == "Zayden" %}🎮 Your jobs{% else %}🛠 Dad's jobs{% endif %}</div>
+            {% for c in m.checklist if c.who == who %}
+            <div class="check-row {% if c.done %}done{% endif %}">
+              <span class="check-box">{% if c.done %}✔{% endif %}</span>
+              <div>
+                <div class="check-label">{{ c.label }}</div>
+                <div class="check-detail">{{ c.detail }}</div>
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="panel rules-card">
+        <div class="monet-name">📜 House rules · how to KEEP the money once you get it</div>
+        <div class="rules-grid">
+          <div><b>Make it yours.</b> Talk, react, joke, tell a story. YouTube doesn't pay for plain gameplay with no commentary or for re-uploads of other people's videos.</div>
+          <div><b>No copyrighted music.</b> Background songs you don't own can take the money from that video. Use YouTube's free Audio Library.</div>
+          <div><b>Keep it clean.</b> Follow YouTube's Community Guidelines. One strike pauses everything.</div>
+          <div><b>Keep showing up.</b> Six months with no uploads and YouTube can turn monetization off.</div>
+          <div><b>Stay private.</b> No real name, school, town or face. That never changes.</div>
+          <div><b>Fan funding tier:</b> {% if m.fan.unlocked %}✅ numbers reached (500 subs + 3,000 hours) — memberships and Super Thanks open up, but ads need the full program. Some fan tools need an adult to run them.{% else %}500 subs + 3,000 watch hours unlocks memberships. {{ m.fan.hours_pct }}% of the hours so far.{% endif %}</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================= MISSION INTEL ========================= -->
+    <section>
+      <div class="section-title">Mission Intel · Last 28 Days</div>
+      {% if analytics %}
+      {% set a = analytics %}
+      <div class="intel-tiles">
+        {% macro intel(label, value, chg, suffix="") %}
+        <div class="panel intel-tile">
+          <div class="m-label">{{ label }}</div>
+          <div class="intel-value">{{ value }}{{ suffix }}</div>
+          {% if chg is not none %}
+          <div class="intel-chg {% if chg < 0 %}neg{% endif %}">{% if chg >= 0 %}▲{% else %}▼{% endif %} {{ chg | abs }}% vs the 28 days before</div>
+          {% endif %}
+        </div>
+        {% endmacro %}
+        {% if a.last28 %}
+        {{ intel("Views", a.last28.views | commas, change.views) }}
+        {{ intel("Watch hours", a.last28.watch_hours | commas, change.watch_hours) }}
+        {{ intel("New subscribers", "+" ~ (a.last28.subs_gained | commas), change.subs_gained) }}
+        {{ intel("Avg. watched per view", a.last28.avg_view_pct, change.avg_view_pct, "%") }}
+        {% endif %}
+      </div>
+
+      <div class="intel-grid">
+        {% if a.daily %}
+        <div class="panel">
+          <div class="m-label">Views per day</div>
+          <div class="day-chart">
+            {% for d in a.daily %}
+            <div class="day-bar" title="{{ d.label }} · {{ d.views | commas }} views · +{{ d.subs }} subs">
+              <div class="day-fill" style="height: {{ d.pct }}%"></div>
+            </div>
+            {% endfor %}
+          </div>
+          <div class="day-axis"><span>{{ a.daily[0].label }}</span><span>{{ a.daily[-1].label }}</span></div>
+        </div>
+        {% endif %}
+
+        {% if a.traffic %}
+        <div class="panel">
+          <div class="m-label">Where your viewers come from</div>
+          {% for t in a.traffic %}
+          <div class="monet-bar-row traffic-row">
+            <div class="traffic-label">{{ t.source }}</div>
+            <div class="monet-bar"><div class="monet-fill" data-target="{{ t.pct }}" style="width:0%"></div></div>
+            <div class="monet-num">{{ t.pct }}%</div>
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+
+      {% if a.top_videos_28 %}
+      <div class="panel">
+        <div class="m-label">Your best videos this month · how much people actually watch</div>
+        <div class="intel-videos">
+          {% for t in a.top_videos_28 %}
+          <a class="intel-video" href="https://www.youtube.com/watch?v={{ t.id }}" target="_blank" rel="noopener">
+            {% if t.thumbnail %}<img src="{{ t.thumbnail }}" alt="" />{% endif %}
+            <div>
+              <div class="iv-title">{{ t.title }}</div>
+              <div class="iv-stats">
+                <span><b>{{ t.views | commas }}</b> views</span>
+                <span><b>{{ t.avg_view_pct }}%</b> watched</span>
+                <span><b>{{ t.watch_hours | round(0) | int }}</b> hrs</span>
+                <span><b>+{{ t.subs_gained }}</b> subs</span>
+              </div>
+              <div class="iv-bar"><div class="iv-fill" style="width: {{ [t.avg_view_pct, 100] | min }}%"></div></div>
+            </div>
+          </a>
+          {% endfor %}
+        </div>
+        <div class="monet-note">"Watched" means how much of each video people saw, on average. Higher means YouTube shows it to more people.</div>
+      </div>
+      {% endif %}
+      {% else %}
+      <div class="panel intel-locked">
+        🔒 <b>Mission Intel is locked.</b> When Dad finishes the one-time YouTube sign-in, this shows real watch hours,
+        where viewers find your videos, and how much of each video they watch.
+      </div>
+      {% endif %}
     </section>
 
     <!-- ========================= NEXT MILESTONE + PEP TALK ========================= -->
@@ -101,56 +290,6 @@
         <div class="m-label">Coach Pep-Talk</div>
         <div class="pep-text">“{{ pep_talk }}”</div>
         <div class="pep-sig">— Boost</div>
-      </div>
-    </section>
-
-    <!-- ========================= MONETIZATION PROGRESS ========================= -->
-    <section>
-      <div class="section-title">Road to Monetization</div>
-      <div class="monet-grid">
-        <div class="panel monet-card {% if monetization.shorts_tier.unlocked %}unlocked{% endif %}">
-          <div class="monet-head">
-            <span class="monet-name">{{ monetization.shorts_tier.name }}</span>
-            {% if monetization.shorts_tier.unlocked %}
-              <span class="monet-badge unlocked">UNLOCKED</span>
-            {% else %}
-              <span class="monet-badge">{{ monetization.shorts_tier.subs_remaining }} subs to go</span>
-            {% endif %}
-          </div>
-          <div class="monet-bar-row">
-            <div class="monet-bar-label">Subscribers</div>
-            <div class="monet-bar"><div class="monet-fill" data-target="{{ monetization.shorts_tier.subs_pct }}" style="width:0%"></div></div>
-            <div class="monet-num">{{ monetization.shorts_tier.subs_current }} / {{ monetization.shorts_tier.subs_target }}</div>
-          </div>
-          <div class="monet-bar-row">
-            <div class="monet-bar-label">Watch Hours (est.)</div>
-            <div class="monet-bar"><div class="monet-fill alt" data-target="{{ [100, monetization.full_ypp.hours_current / 30] | min | round(1) }}" style="width:0%"></div></div>
-            <div class="monet-num">{{ monetization.full_ypp.hours_current | commas }} / 3,000</div>
-          </div>
-          <div class="monet-note">{{ monetization.shorts_tier.note }}</div>
-        </div>
-
-        <div class="panel monet-card {% if monetization.full_ypp.unlocked %}unlocked{% endif %}">
-          <div class="monet-head">
-            <span class="monet-name">{{ monetization.full_ypp.name }}</span>
-            {% if monetization.full_ypp.unlocked %}
-              <span class="monet-badge unlocked">UNLOCKED</span>
-            {% else %}
-              <span class="monet-badge">Big leagues unlock</span>
-            {% endif %}
-          </div>
-          <div class="monet-bar-row">
-            <div class="monet-bar-label">Subscribers</div>
-            <div class="monet-bar"><div class="monet-fill" data-target="{{ monetization.full_ypp.subs_pct }}" style="width:0%"></div></div>
-            <div class="monet-num">{{ monetization.full_ypp.subs_current }} / {{ monetization.full_ypp.subs_target }}</div>
-          </div>
-          <div class="monet-bar-row">
-            <div class="monet-bar-label">Watch Hours (est.)</div>
-            <div class="monet-bar"><div class="monet-fill alt" data-target="{{ monetization.full_ypp.hours_pct }}" style="width:0%"></div></div>
-            <div class="monet-num">{{ monetization.full_ypp.hours_current | commas }} / {{ monetization.full_ypp.hours_target | commas }}</div>
-          </div>
-          <div class="monet-note">{{ monetization.full_ypp.note }}</div>
-        </div>
       </div>
     </section>
 
@@ -266,7 +405,7 @@
   </main>
 
   <footer class="hud-footer">
-    Generated by <span class="boost">BOOST</span> · Nexus Sub-Agent · Auto-updates Sat · Tue · Thu evenings · Keep playing, Zayden.
+    Generated by <span class="boost">BOOST</span> · Runs on the home server · Refreshes every evening · Keep playing, Zayden.
   </footer>
 
   <script src="script.js"></script>

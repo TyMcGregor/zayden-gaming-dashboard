@@ -1,20 +1,9 @@
 name: Update Zayden Gaming Dashboard
 
 on:
-  schedule:
-    # Sun / Wed / Fri at 03:17 UTC (≈ 8 PM Pacific the previous evening).
-    # Odd minute on purpose: GitHub heavily delays on-the-hour cron jobs
-    # (the old 05:00 slot was routinely firing 4-5 hours late).
-    # Cron day-of-week: 0=Sun, 3=Wed, 5=Fri.
-    - cron: "17 3 * * 0,3,5"
+  # Retired 2026-12-21: the dashboard now runs on the home AI server
+  # (see SETUP-HOME-SERVER.md). Kept as a manual-only fallback.
   workflow_dispatch: {}
-  push:
-    branches: [main]
-    paths-ignore:
-      # avoid retriggering on the bot's own weekly-update commit
-      - "data.json"
-      - "index.html"
-      - "weekly_history.json"
 
 permissions:
   contents: write

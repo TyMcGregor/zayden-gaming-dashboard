@@ -1,96 +1,127 @@
 """
 Zayden Gaming dashboard updater.
 
-Runs weekly via GitHub Actions. Fetches public channel metrics from the
-YouTube Data API v3, asks Claude Haiku for a fresh batch of kid-friendly
-coaching quests, and renders index.html + data.json.
+Fetches channel numbers from YouTube, asks Claude for this week's quests and
+pep talk, and renders index.html + data.json.
+
+Runs on the home AI server on a timer (see deploy/). It can still run in
+GitHub Actions too: with no analytics sign-in it falls back to the old
+watch-hour estimate.
+
+    python scripts/update.py                     # normal refresh
+    python scripts/update.py --site-dir ~/site   # also copy the finished page there
+    python scripts/update.py --demo              # no APIs, sample data (design preview)
+
+Settings come from environment variables, or from a `.env` file in the
+project folder (see .env.example).
 """
 
 from __future__ import annotations
 
+import argparse
 import html
 import json
 import math
 import os
 import re
+import shutil
 import sys
-from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
-from anthropic import Anthropic
-from googleapiclient.discovery import build
-from googleapiclient.errors import HttpError
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 TEMPLATE_DIR = ROOT / "templates"
 OUT_HTML = ROOT / "index.html"
 OUT_JSON = ROOT / "data.json"
-WEEKLY_HISTORY = ROOT / "weekly_history.json"  # rolling snapshots for 7-day deltas
-WEEKLY_HISTORY_CAP = 14  # ~1 month at 3 runs/week
+WEEKLY_HISTORY = ROOT / "weekly_history.json"   # rolling snapshots for 7-day deltas
+WEEKLY_HISTORY_CAP = 60                         # ~2 months of daily runs
+PARENT_CHECKLIST = ROOT / "parent_checklist.json"
+STATIC_FILES = ["style.css", "script.js"]
+STATIC_DIRS = ["assets"]
 
-YOUTUBE_API_KEY = os.environ["YOUTUBE_API_KEY"]
-ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"]
-CHANNEL_ID = os.environ["CHANNEL_ID"]
+DISPLAY_TZ = ZoneInfo("America/Los_Angeles")    # family is on Pacific time
 
-DISPLAY_TZ = ZoneInfo("America/Los_Angeles")  # family is on Pacific time
-
-CLAUDE_MODEL = "claude-haiku-4-5-20251001"
+# YouTube Partner Program rules (support.google.com/youtube/answer/72851 and
+# /answer/12843009, checked 2026-12-21). New applicants from Feb 1, 2027 need
+# double the watch hours / Shorts views. Channels already in YPP keep their spot.
+YPP_CHANGE_DATE = date(2027, 2, 1)
+YPP_TERMS_DEADLINE = date(2027, 1, 31)
+YPP_SUBS = 1000
+YPP_HOURS_OLD, YPP_HOURS_NEW = 4000, 8000
+YPP_SHORTS_OLD, YPP_SHORTS_NEW = 10_000_000, 20_000_000
+FAN_SUBS, FAN_HOURS, FAN_SHORTS = 500, 3000, 3_000_000
+SHORT_MAX_SECONDS = 180   # YouTube Shorts can be up to 3 minutes
 
 
 # ---------------------------------------------------------------------------
-# YouTube data
+# Settings
 # ---------------------------------------------------------------------------
 
-def fetch_channel_data():
-    yt = build("youtube", "v3", developerKey=YOUTUBE_API_KEY)
+def load_dotenv(path: Path) -> None:
+    """Minimal .env reader: KEY=value lines, # comments. Real env vars win."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, val = line.partition("=")
+        val = val.strip().strip('"').strip("'")
+        os.environ.setdefault(key.strip(), val)
 
-    ch_resp = yt.channels().list(
-        id=CHANNEL_ID,
-        part="snippet,statistics,contentDetails",
-    ).execute()
+
+def setting(name: str, default: str | None = None, required: bool = False) -> str | None:
+    val = os.environ.get(name, default)
+    if required and not val:
+        sys.exit(f"Missing setting {name}. Put it in .env (see .env.example).")
+    return val
+
+
+# ---------------------------------------------------------------------------
+# YouTube Data API (public numbers — just an API key)
+# ---------------------------------------------------------------------------
+
+def parse_duration(iso: str) -> int:
+    """ISO-8601 duration like PT4M13S -> seconds."""
+    m = re.fullmatch(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", iso or "")
+    if not m:
+        return 0
+    d, h, mi, s = (int(x or 0) for x in m.groups())
+    return d * 86400 + h * 3600 + mi * 60 + s
+
+
+def fetch_channel_data(yt, channel_id: str) -> dict:
+    ch_resp = yt.channels().list(id=channel_id, part="snippet,statistics,contentDetails").execute()
     if not ch_resp.get("items"):
-        raise SystemExit(f"No channel found for CHANNEL_ID={CHANNEL_ID}")
+        raise SystemExit(f"No channel found for CHANNEL_ID={channel_id}")
     ch = ch_resp["items"][0]
     uploads_playlist = ch["contentDetails"]["relatedPlaylists"]["uploads"]
     stats = ch["statistics"]
 
-    video_ids = []
-    page_token = None
+    video_ids, page_token = [], None
     while True:
-        pl = yt.playlistItems().list(
-            playlistId=uploads_playlist,
-            part="contentDetails",
-            maxResults=50,
-            pageToken=page_token,
-        ).execute()
-        for item in pl.get("items", []):
-            video_ids.append(item["contentDetails"]["videoId"])
+        pl = yt.playlistItems().list(playlistId=uploads_playlist, part="contentDetails",
+                                     maxResults=50, pageToken=page_token).execute()
+        video_ids += [it["contentDetails"]["videoId"] for it in pl.get("items", [])]
         page_token = pl.get("nextPageToken")
         if not page_token:
             break
 
     videos = []
     for i in range(0, len(video_ids), 50):
-        chunk = video_ids[i : i + 50]
-        v_resp = yt.videos().list(
-            id=",".join(chunk),
-            part="snippet,statistics,contentDetails",
-        ).execute()
+        v_resp = yt.videos().list(id=",".join(video_ids[i:i + 50]),
+                                  part="snippet,statistics,contentDetails,status").execute()
         for v in v_resp.get("items", []):
-            s = v.get("statistics", {})
-            sn = v.get("snippet", {})
+            s, sn = v.get("statistics", {}), v.get("snippet", {})
             thumbs = sn.get("thumbnails", {})
-            thumb = (
-                thumbs.get("maxres")
-                or thumbs.get("standard")
-                or thumbs.get("high")
-                or thumbs.get("medium")
-                or thumbs.get("default")
-                or {"url": ""}
-            )["url"]
+            thumb = (thumbs.get("maxres") or thumbs.get("standard") or thumbs.get("high")
+                     or thumbs.get("medium") or thumbs.get("default") or {"url": ""})["url"]
+            secs = parse_duration(v.get("contentDetails", {}).get("duration", ""))
             videos.append({
                 "id": v["id"],
                 "title": sn.get("title", ""),
@@ -99,6 +130,9 @@ def fetch_channel_data():
                 "views": int(s.get("viewCount", 0)),
                 "likes": int(s.get("likeCount", 0)),
                 "comments": int(s.get("commentCount", 0)),
+                "seconds": secs,
+                "is_short": 0 < secs <= SHORT_MAX_SECONDS,
+                "public": v.get("status", {}).get("privacyStatus") == "public",
             })
 
     return {
@@ -110,93 +144,19 @@ def fetch_channel_data():
     }
 
 
-# ---------------------------------------------------------------------------
-# Derived computations
-# ---------------------------------------------------------------------------
-
-def compute_level(subs: int) -> tuple[int, int, int, float]:
-    """Return (level, current_level_floor, next_level_floor, xp_percent)."""
-    level = int(math.floor(math.sqrt(max(subs, 0)))) + 1
-    current_floor = (level - 1) ** 2
-    next_floor = level ** 2
-    span = max(next_floor - current_floor, 1)
-    xp_pct = max(0.0, min(100.0, (subs - current_floor) / span * 100))
-    return level, current_floor, next_floor, xp_pct
+TAG_RE = re.compile(r"<[^>]+>")
 
 
-def delta(current: float, week_ago: float | None, unit: str = "") -> tuple[str, str]:
-    """Format the change from a value ~7 days ago. Returns (text, css_class)."""
-    if week_ago is None:
-        return "new baseline", "zero"
-    diff = current - week_ago
-    if abs(diff) < 1e-9:
-        return f"±0{unit} this week", "zero"
-    sign = "+" if diff > 0 else "−"
-    pretty = f"{sign}{abs(diff):,.0f}{unit} this week"
-    cls = "" if diff > 0 else "neg"
-    return pretty, cls
+def clean_comment_text(raw: str, limit: int = 180) -> str:
+    text = re.sub(r"\s+", " ", html.unescape(TAG_RE.sub("", raw or ""))).strip()
+    return text[: limit - 1].rstrip() + "…" if len(text) > limit else text
 
 
-def load_weekly_history() -> list[dict]:
-    if not WEEKLY_HISTORY.exists():
-        return []
-    try:
-        return json.loads(WEEKLY_HISTORY.read_text(encoding="utf-8"))
-    except Exception as e:
-        print(f"WARN: weekly_history.json unreadable ({e}) — starting fresh", file=sys.stderr)
-        return []
-
-
-def find_week_ago_snapshot(history: list[dict], now: datetime) -> dict | None:
-    """Pick the snapshot closest to 7 days before `now`, but only if it is
-    at least 5 days old. Otherwise return None so the UI shows 'new baseline'
-    instead of inventing a tiny delta from a 1-2 day gap."""
-    if not history:
-        return None
-    target = now - timedelta(days=7)
-    min_age = timedelta(days=5)
-    candidates = []
-    for s in history:
-        try:
-            ts = datetime.fromisoformat(s["generated_at"].replace("Z", "+00:00"))
-        except Exception:
-            continue
-        if (now - ts) >= min_age:
-            candidates.append((abs((ts - target).total_seconds()), s))
-    if not candidates:
-        return None
-    candidates.sort(key=lambda x: x[0])
-    return candidates[0][1]
-
-
-# Round numbers Zayden recognizes — used for "next milestone" tiles
-SUB_MILESTONES =  [25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000, 1000000]
-VIEW_MILESTONES = [1000, 5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000, 5000000, 10000000]
-
-
-def next_milestone(value: int, ladder: list[int]) -> int:
-    for m in ladder:
-        if value < m:
-            return m
-    return ladder[-1]
-
-
-def fmt_int(n: int | float) -> str:
-    n = int(n)
-    if n >= 1_000_000:
-        return f"{n/1_000_000:.1f}M".replace(".0M", "M")
-    if n >= 1_000:
-        return f"{n/1_000:.1f}K".replace(".0K", "K")
-    return f"{n:,}"
-
-
-def humanize_relative(iso_ts: str) -> str:
-    """Turn an ISO timestamp into 'just now', '3 hours ago', '2 days ago'."""
+def humanize_relative(iso_ts: str, now: datetime) -> str:
     try:
         ts = datetime.fromisoformat(iso_ts.replace("Z", "+00:00"))
     except ValueError:
         return ""
-    now = datetime.now(timezone.utc)
     secs = max(0, int((now - ts).total_seconds()))
     if secs < 60:
         return "just now"
@@ -209,188 +169,213 @@ def humanize_relative(iso_ts: str) -> str:
     days = hrs // 24
     if days < 14:
         return f"{days} day{'s' if days != 1 else ''} ago"
-    weeks = days // 7
-    if weeks < 9:
-        return f"{weeks} wk{'s' if weeks != 1 else ''} ago"
-    months = days // 30
-    if months < 12:
-        return f"{months} mo ago"
+    if days < 63:
+        return f"{days // 7} wks ago"
+    if days < 365:
+        return f"{days // 30} mo ago"
     return f"{days // 365} yr ago"
 
 
-_TAG_RE = re.compile(r"<[^>]+>")
+def fetch_recent_comments(yt, videos: list[dict], now: datetime, n: int = 5) -> list[dict]:
+    """Newest top-level comments across his 8 most recent videos."""
+    from googleapiclient.errors import HttpError
 
-
-def clean_comment_text(raw: str, limit: int = 180) -> str:
-    """Strip HTML tags YouTube returns in textDisplay, decode entities, truncate."""
-    text = _TAG_RE.sub("", raw or "")
-    text = html.unescape(text)
-    text = re.sub(r"\s+", " ", text).strip()
-    if len(text) > limit:
-        text = text[: limit - 1].rstrip() + "…"
-    return text
-
-
-def _comment_thread_to_dict(item: dict, video_titles: dict[str, str]) -> dict:
-    top = item.get("snippet", {}).get("topLevelComment", {})
-    sn = top.get("snippet", {})
-    video_id = sn.get("videoId") or item.get("snippet", {}).get("videoId", "")
-    comment_id = top.get("id") or item.get("id", "")
-    return {
-        "id": comment_id,
-        "author": sn.get("authorDisplayName", "Viewer"),
-        "author_url": sn.get("authorChannelUrl", ""),
-        "text": clean_comment_text(sn.get("textDisplay", "")),
-        "video_id": video_id,
-        "video_title": video_titles.get(video_id, "a video"),
-        "published": sn.get("publishedAt", ""),
-        "relative": humanize_relative(sn.get("publishedAt", "")),
-        "url": (
-            f"https://www.youtube.com/watch?v={video_id}&lc={comment_id}"
-            if video_id and comment_id else
-            f"https://www.youtube.com/watch?v={video_id}" if video_id else "#"
-        ),
-        "likes": int(sn.get("likeCount", 0)),
-    }
-
-
-def _http_error_reason(e: HttpError) -> str:
-    """Pull the YouTube API error reason out of an HttpError, e.g. 'commentsDisabled'."""
-    try:
-        body = json.loads(e.content.decode("utf-8") if isinstance(e.content, bytes) else e.content)
-        errs = body.get("error", {}).get("errors", [])
-        return errs[0].get("reason", "") if errs else ""
-    except Exception:
-        return ""
-
-
-def fetch_recent_comments(yt, channel_id: str, recent_videos: list[dict], video_titles: dict[str, str], n: int = 5) -> list[dict]:
-    """Pull the N most recent top-level comments across the channel.
-
-    YouTube removed the `allThreadsRelatedToChannel` parameter from
-    commentThreads.list, so we poll the channel's most recent videos directly
-    and merge results. Costs one quota unit per video polled.
-
-    Per-video errors are logged but do not fail the run. Only a true catastrophic
-    error (e.g. all videos return auth errors) results in an empty list.
-    """
-    videos_by_recent = sorted(recent_videos, key=lambda v: v.get("published", ""), reverse=True)[:8]
-    items: list[dict] = []
-    seen_ids: set[str] = set()
-    polled = 0
-    errors = 0
-
-    for v in videos_by_recent:
-        vid = v.get("id")
-        if not vid:
-            continue
-        polled += 1
+    titles = {v["id"]: v["title"] for v in videos}
+    newest = sorted(videos, key=lambda v: v.get("published", ""), reverse=True)[:8]
+    items, seen = [], set()
+    for v in newest:
         try:
-            resp = yt.commentThreads().list(
-                part="snippet",
-                videoId=vid,
-                order="time",
-                maxResults=5,
-                textFormat="html",
-            ).execute()
+            resp = yt.commentThreads().list(part="snippet", videoId=v["id"], order="time",
+                                            maxResults=5, textFormat="html").execute()
         except HttpError as e:
-            reason = _http_error_reason(e)
-            if reason == "commentsDisabled":
-                continue  # legitimate, not an error
-            errors += 1
-            print(f"WARN: comment fetch failed for video {vid} (status={e.resp.status} reason={reason!r})", file=sys.stderr)
+            if b"commentsDisabled" not in (e.content or b""):
+                print(f"WARN: comment fetch failed for {v['id']} ({e.resp.status})", file=sys.stderr)
             continue
         for it in resp.get("items", []):
-            cid = it.get("id", "")
-            if cid in seen_ids:
-                continue
-            seen_ids.add(cid)
-            items.append(it)
+            if it.get("id") not in seen:
+                seen.add(it.get("id"))
+                items.append(it)
 
-    print(f"INFO: comments polled {polled} video(s), {errors} error(s), collected {len(items)} comment(s)", file=sys.stderr)
-
-    # Convert + sort by publishedAt desc, take top n.
-    out = [_comment_thread_to_dict(it, video_titles) for it in items]
-    out.sort(key=lambda c: c.get("published", ""), reverse=True)
+    out = []
+    for it in items:
+        top = it.get("snippet", {}).get("topLevelComment", {})
+        sn = top.get("snippet", {})
+        vid, cid = sn.get("videoId", ""), top.get("id", "")
+        out.append({
+            "id": cid,
+            "author": sn.get("authorDisplayName", "Viewer"),
+            "text": clean_comment_text(sn.get("textDisplay", "")),
+            "video_id": vid,
+            "video_title": titles.get(vid, "a video"),
+            "published": sn.get("publishedAt", ""),
+            "relative": humanize_relative(sn.get("publishedAt", ""), now),
+            "url": f"https://www.youtube.com/watch?v={vid}&lc={cid}" if vid else "#",
+            "likes": int(sn.get("likeCount", 0)),
+        })
+    out.sort(key=lambda c: c["published"], reverse=True)
     return out[:n]
 
 
-def build_monetization(subs: int, watch_hours: float) -> dict:
-    """Two YPP tiers as kid-friendly progress data.
+# ---------------------------------------------------------------------------
+# Derived numbers
+# ---------------------------------------------------------------------------
 
-    watch_hours is an ESTIMATE (see main) — the real qualifying number only
-    lives in YouTube Studio / the Analytics API.
-    """
-    shorts_pct = round(min(100.0, subs / 500 * 100), 1)
-    ypp_subs_pct = round(min(100.0, subs / 1000 * 100), 1)
-    ypp_hours_pct = round(min(100.0, watch_hours / 4000 * 100), 1)
+def compute_level(subs: int) -> tuple[int, int, float]:
+    level = int(math.floor(math.sqrt(max(subs, 0)))) + 1
+    cur, nxt = (level - 1) ** 2, level ** 2
+    return level, nxt, max(0.0, min(100.0, (subs - cur) / max(nxt - cur, 1) * 100))
+
+
+def delta(current: float, week_ago: float | None, unit: str = "") -> tuple[str, str]:
+    if week_ago is None:
+        return "new baseline", "zero"
+    diff = current - week_ago
+    if abs(diff) < 1e-9:
+        return f"±0{unit} this week", "zero"
+    sign = "+" if diff > 0 else "−"
+    return f"{sign}{abs(diff):,.0f}{unit} this week", "" if diff > 0 else "neg"
+
+
+def load_json(path: Path, default):
+    if not path.exists():
+        return default
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception as e:
+        print(f"WARN: {path.name} unreadable ({e})", file=sys.stderr)
+        return default
+
+
+def find_week_ago_snapshot(history: list[dict], now: datetime) -> dict | None:
+    """Snapshot closest to 7 days ago, but at least 5 days old."""
+    target, best = now - timedelta(days=7), None
+    for s in history:
+        try:
+            ts = datetime.fromisoformat(s["generated_at"].replace("Z", "+00:00"))
+        except Exception:
+            continue
+        if now - ts >= timedelta(days=5):
+            gap = abs((ts - target).total_seconds())
+            if best is None or gap < best[0]:
+                best = (gap, s)
+    return best[1] if best else None
+
+
+SUB_MILESTONES = [25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000, 1000000]
+VIEW_MILESTONES = [1000, 5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000, 5000000, 10000000]
+
+
+def next_milestone(value: int, ladder: list[int]) -> int:
+    return next((m for m in ladder if value < m), ladder[-1])
+
+
+def fmt_int(n: float) -> str:
+    n = int(n)
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.1f}M".replace(".0M", "M")
+    if n >= 1_000:
+        return f"{n / 1_000:.1f}K".replace(".0K", "K")
+    return f"{n:,}"
+
+
+def pct(cur: float, target: float) -> float:
+    return round(min(100.0, cur / target * 100), 1) if target else 100.0
+
+
+def build_monetization(subs: int, hours: float, hours_real: bool, shorts_views: int | None,
+                       videos: list[dict], today: date, parent: dict) -> dict:
+    """Everything the 'Road to Monetization' section needs."""
+    before_change = today < YPP_CHANGE_DATE
+    hours_goal = YPP_HOURS_OLD if before_change else YPP_HOURS_NEW
+    shorts_goal = YPP_SHORTS_OLD if before_change else YPP_SHORTS_NEW
+    days_left = (YPP_CHANGE_DATE - today).days
+
+    # Uploads in the last 90 days (public only), split long vs Short by length.
+    cutoff = today - timedelta(days=90)
+    recent = [v for v in videos if v.get("public", True) and v.get("published", "")[:10] >= cutoff.isoformat()]
+    long_90 = sum(1 for v in recent if not v.get("is_short"))
+    shorts_90 = sum(1 for v in recent if v.get("is_short"))
+
+    hours_left = max(0.0, hours_goal - hours)
+    per_day = round(hours_left / days_left, 1) if before_change and days_left > 0 else None
+
+    subs_ok = subs >= YPP_SUBS
+    hours_ok = hours >= hours_goal or (shorts_views or 0) >= shorts_goal
+    active_ok = long_90 >= 2 or shorts_90 >= 5
+    in_ypp = bool(parent.get("in_ypp"))
+
+    def item(key, label, done, detail, who):
+        return {"key": key, "label": label, "done": bool(done), "detail": detail, "who": who}
+
+    hours_word = "" if hours_real else " (estimate)"
+    checklist = [
+        item("subs", f"{YPP_SUBS:,} subscribers", subs_ok,
+             f"{subs:,} now" + ("" if subs_ok else f" — {YPP_SUBS - subs:,} to go"), "Zayden"),
+        item("hours", f"{hours_goal:,} watch hours on long videos (last 12 months)", hours >= hours_goal,
+             f"{hours:,.0f}{hours_word} — {hours_left:,.0f} to go" if hours < hours_goal else f"{hours:,.0f}{hours_word}",
+             "Zayden"),
+        item("active", "Keep uploading: 2 long videos or 5 Shorts every 90 days", active_ok,
+             f"Last 90 days: {long_90} long, {shorts_90} Shorts", "Zayden"),
+        item("strikes", "No Community Guidelines strikes", parent.get("no_active_strikes"),
+             "Dad checks in YouTube Studio → Earn", "Dad"),
+        item("2sv", "2-Step Verification on the Google account", parent.get("two_step_verification"),
+             "Dad turns on at myaccount.google.com → Security", "Dad"),
+        item("advanced", "Advanced features turned on", parent.get("advanced_features"),
+             "YouTube Studio → Settings → Channel → Feature eligibility", "Dad"),
+        item("adsense", "AdSense account linked (where the money goes)", parent.get("adsense_linked"),
+             "Dad sets up in YouTube Studio → Earn", "Dad"),
+        item("applied", "Applied in YouTube Studio → Earn", parent.get("applied_for_ypp") or in_ypp,
+             "YouTube reviews it in about a month", "Dad"),
+    ]
+    if in_ypp and today <= YPP_TERMS_DEADLINE:
+        checklist.append(item("terms", "Accept the new 2027 YPP terms in Studio by Jan 31, 2027",
+                              parent.get("accepted_2027_terms"),
+                              "Needed to keep earning from Feb 1, 2027", "Dad"))
+
     return {
-        "shorts_tier": {
-            "name": "Fan Funding Tier",
-            "subs_pct": shorts_pct,
-            "subs_current": subs,
-            "subs_target": 500,
-            "subs_remaining": max(0, 500 - subs),
-            "note": ("Unlocks memberships, Super Thanks and other fan funding (not ads). "
-                     "Also needs 3 public uploads in 90 days, plus 3,000 watch hours "
-                     "in 12 months or 3M Shorts views in 90 days."),
-            "unlocked": subs >= 500 and watch_hours >= 3000,
+        "in_ypp": in_ypp,
+        "before_change": before_change,
+        "days_left": max(0, days_left),
+        "change_date_label": f"{YPP_CHANGE_DATE:%B} {YPP_CHANGE_DATE.day}, {YPP_CHANGE_DATE.year}",
+        "hours": round(hours, 1),
+        "hours_real": hours_real,
+        "hours_goal": hours_goal,
+        "hours_pct": pct(hours, hours_goal),
+        "hours_left": round(hours_left, 1),
+        "hours_new_goal": YPP_HOURS_NEW,
+        "per_day_needed": per_day,
+        "subs": subs,
+        "subs_pct": pct(subs, YPP_SUBS),
+        "shorts_views": shorts_views,
+        "shorts_goal": shorts_goal,
+        "shorts_pct": pct(shorts_views or 0, shorts_goal),
+        "fan": {
+            "subs_ok": subs >= FAN_SUBS,
+            "hours_ok": hours >= FAN_HOURS or (shorts_views or 0) >= FAN_SHORTS,
+            "hours_pct": pct(hours, FAN_HOURS),
+            "unlocked": subs >= FAN_SUBS and (hours >= FAN_HOURS or (shorts_views or 0) >= FAN_SHORTS),
         },
-        "full_ypp": {
-            "name": "Full Partner Program",
-            "subs_pct": ypp_subs_pct,
-            "subs_current": subs,
-            "subs_target": 1000,
-            "subs_remaining": max(0, 1000 - subs),
-            "hours_pct": ypp_hours_pct,
-            "hours_current": round(watch_hours, 1),
-            "hours_target": 4000,
-            "hours_remaining": max(0, round(4000 - watch_hours, 1)),
-            "note": ("Both bars need to hit 100% to unlock ads on regular videos "
-                     "(or 10M Shorts views in 90 days instead of watch hours). "
-                     "Watch hours here are a rough estimate — check YouTube Studio for the real number."),
-            "unlocked": subs >= 1000 and watch_hours >= 4000,
-        },
+        "uploads_90": {"long": long_90, "shorts": shorts_90},
+        "checklist": checklist,
+        "zayden_done": sum(1 for c in checklist if c["who"] == "Zayden" and c["done"]),
+        "zayden_total": sum(1 for c in checklist if c["who"] == "Zayden"),
+        "dad_done": sum(1 for c in checklist if c["who"] == "Dad" and c["done"]),
+        "dad_total": sum(1 for c in checklist if c["who"] == "Dad"),
+        "all_done": all(c["done"] for c in checklist),
+        "requirements_ready": subs_ok and hours_ok,
     }
 
 
-PEP_TALK_SYSTEM = """You are Boost, a hype coach for Zayden, a young YouTube
-gamer. Write ONE upbeat, age-appropriate sentence — max 20 words — that
-celebrates whichever metric moved the most since last update. No emojis at the
-start. No exclamation overload (max one !). No fake numbers — only mention
-numbers from the JSON. Deltas are over roughly the last 7 days (null means
-no baseline yet). If everything is 0 or negative, give honest gentle
-encouragement about consistency. Output the sentence text only, no quotes."""
-
-
-def generate_pep_talk(client: Anthropic, deltas: dict) -> str:
-    try:
-        msg = client.messages.create(
-            model=CLAUDE_MODEL,
-            max_tokens=120,
-            system=PEP_TALK_SYSTEM,
-            messages=[{
-                "role": "user",
-                "content": "Deltas since last update:\n" + json.dumps(deltas, indent=2),
-            }],
-        )
-        return msg.content[0].text.strip().strip('"').strip("'")
-    except Exception as e:
-        print(f"WARN: pep-talk generation failed ({e})", file=sys.stderr)
-        return "Every upload is a level-up — keep showing up and the numbers will follow."
-
-
 def build_achievements(subs: int, views: int, best_views: int) -> list[dict]:
-    ypp = min(100.0, subs / 1000 * 100)
     return [
-        {"icon": "🎬", "name": "First Upload",       "unlocked": True,             "progress": "UNLOCKED"},
-        {"icon": "👣", "name": "First 10 Subs",      "unlocked": subs >= 10,       "progress": f"{min(subs,10)}/10"},
-        {"icon": "🥉", "name": "100 Total Views",    "unlocked": views >= 100,     "progress": f"{min(views,100):,}/100"},
-        {"icon": "🥈", "name": "1,000 Total Views",  "unlocked": views >= 1000,    "progress": f"{min(views,1000):,}/1,000"},
-        {"icon": "🥇", "name": "10,000 Total Views", "unlocked": views >= 10000,   "progress": f"{min(views,10000):,}/10,000"},
-        {"icon": "🚀", "name": "First Breakout Hit", "unlocked": best_views >= 500, "progress": f"Best: {best_views:,}"},
-        {"icon": "💎", "name": "100 Subs Club",      "unlocked": subs >= 100,      "progress": f"{min(subs,100)}/100"},
-        {"icon": "🏆", "name": "YPP Monetization",   "unlocked": subs >= 1000,     "progress": f"{ypp:.1f}% to goal"},
+        {"icon": "🎬", "name": "First Upload", "unlocked": True, "progress": "UNLOCKED"},
+        {"icon": "👣", "name": "First 10 Subs", "unlocked": subs >= 10, "progress": f"{min(subs, 10)}/10"},
+        {"icon": "🥉", "name": "1,000 Total Views", "unlocked": views >= 1000, "progress": f"{min(views, 1000):,}/1,000"},
+        {"icon": "🥈", "name": "10,000 Total Views", "unlocked": views >= 10000, "progress": f"{min(views, 10000):,}/10,000"},
+        {"icon": "🥇", "name": "100,000 Total Views", "unlocked": views >= 100000, "progress": f"{min(views, 100000):,}/100,000"},
+        {"icon": "🚀", "name": "First Breakout Hit", "unlocked": best_views >= 10000, "progress": f"Best: {best_views:,}"},
+        {"icon": "💎", "name": "1,000 Subs Club", "unlocked": subs >= 1000, "progress": f"{min(subs, 1000):,}/1,000"},
+        {"icon": "👑", "name": "10,000 Subs Legend", "unlocked": subs >= 10000, "progress": f"{min(subs, 10000):,}/10,000"},
     ]
 
 
@@ -398,227 +383,327 @@ def build_achievements(subs: int, views: int, best_views: int) -> list[dict]:
 # Claude coaching
 # ---------------------------------------------------------------------------
 
-COACH_SYSTEM = """You are Boost, a YouTube growth coach for a young creator
-named Zayden. His channel is "Zayden Gaming" — he plays Gmod (Star Wars
-and FNAF mods are his hits), Brick Rigs, BeamNG, Forza Horizon 5, MechWarrior 5,
-Wobbly Life, Stray, Portal, Retro Rewind, and The Last Caretaker. Never suggest
-showing his face or sharing any personal details on camera.
+COACH_SYSTEM = """You are Boost, a YouTube growth coach for a 12-year-old creator
+named Zayden. His channel is "Zayden Gaming" — mostly Gmod (Star Wars, FNAF and
+silly challenge maps are his hits), plus Brick Rigs, BeamNG, Forza Horizon 5,
+MechWarrior 5, Wobbly Life, Stray, Portal, Retro Rewind and The Last Caretaker.
 
-You output JSON ONLY. No prose outside JSON. Voice: encouraging, fun, a
-little gamer-slang but not cringey, zero adult jargon. Tips explain WHY they
-help in a one-sentence way a kid understands. Never suggest clickbait that
-misleads, fear-based thumbnails, or anything that compromises his safety.
+Voice: encouraging, fun, a little gamer slang but not cringey, no adult jargon.
+Every tip says WHY it helps in one sentence a kid understands.
 
-Return exactly this JSON shape:
-{
-  "tagline": "one-line motivating line under his name, under 80 chars",
-  "quests": [
-    {"icon": "🎯", "title": "QUEST NAME", "body": "what to do in Zayden's voice",
-     "why": "short one-sentence why it helps"},
-    ... 3 or 4 items total, icons vary from 🎯 ⚡ 🎮 🏆 🚀 💡 🔥 ...
-  ]
+Hard rules:
+- Never suggest showing his face, his voice being changed for strangers, his
+  location, school, real name or any personal detail.
+- Never suggest misleading clickbait, fear-based thumbnails, buying views or
+  subs, sub-for-sub, or anything against YouTube's rules.
+- Only use numbers that appear in the JSON. Don't invent stats.
+- Watch-hour numbers marked as estimates are rough; don't quote them as fact.
+- If the monetization deadline is close and he's short on watch hours, make
+  at least one quest about longer videos people watch to the end (that's what
+  earns watch hours). Shorts barely count toward watch hours.
+- Use the traffic-source and percent-watched data when it's there: point at
+  what's working, and at the one thing most worth fixing.
+
+pep_talk: ONE upbeat sentence, max 20 words, celebrating whichever number moved
+most. At most one exclamation mark. If nothing moved, gentle encouragement
+about consistency.
+tagline: one motivating line under his name, under 80 characters.
+quests: 3 or 4, icons from 🎯 ⚡ 🎮 🏆 🚀 💡 🔥 🎬 🧠, titles in CAPS."""
+
+COACH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "tagline": {"type": "string"},
+        "pep_talk": {"type": "string"},
+        "quests": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "icon": {"type": "string"},
+                    "title": {"type": "string"},
+                    "body": {"type": "string"},
+                    "why": {"type": "string"},
+                },
+                "required": ["icon", "title", "body", "why"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["tagline", "pep_talk", "quests"],
+    "additionalProperties": False,
 }
-"""
+
+FALLBACK_COACH = {
+    "tagline": "Gamer · Creator · Level up every week",
+    "pep_talk": "Every upload is a level-up — keep showing up and the numbers will follow.",
+    "quests": [
+        {"icon": "🎯", "title": "LONG-RUN MISSION",
+         "body": "Make one 10+ minute Gmod video this week that keeps the action going the whole way.",
+         "why": "Long videos people finish are what fill up the watch-hour bar."},
+        {"icon": "⚡", "title": "POWER-UP INTRO",
+         "body": "Jump straight into the action in the first 15 seconds.",
+         "why": "People decide in the first few seconds whether to keep watching."},
+        {"icon": "🎮", "title": "FAN SERVICE",
+         "body": "Reply to every comment this week, even just with an emoji.",
+         "why": "Fans who feel noticed come back for the next video."},
+    ],
+}
 
 
-def coach_with_claude(data: dict, week_ago: dict | None) -> dict:
-    client = Anthropic(api_key=ANTHROPIC_API_KEY)
+def coach_with_claude(model: str, context: dict) -> dict:
+    import anthropic
 
-    top5 = sorted(data["videos"], key=lambda v: v["views"], reverse=True)[:5]
-    recent5 = sorted(data["videos"], key=lambda v: v["published"], reverse=True)[:5]
-
-    context = {
-        "subs": data["subs"],
-        "total_views": data["views"],
-        "video_count": data["video_count"],
-        "subs_delta_week": data["subs"] - week_ago["subs"] if week_ago else None,
-        "views_delta_week": data["views"] - week_ago["views"] if week_ago else None,
-        "top_5_videos": [{"title": v["title"], "views": v["views"]} for v in top5],
-        "most_recent_5": [{"title": v["title"], "views": v["views"]} for v in recent5],
-    }
-
-    msg = client.messages.create(
-        model=CLAUDE_MODEL,
-        max_tokens=1024,
+    client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY
+    resp = client.beta.messages.create(
+        model=model,
+        max_tokens=16000,
+        betas=["server-side-fallback-2026-07-01"],
+        fallbacks="default",
+        output_config={"effort": "low",
+                       "format": {"type": "json_schema", "schema": COACH_SCHEMA}},
         system=COACH_SYSTEM,
-        messages=[{
-            "role": "user",
-            "content": (
-                "Channel snapshot JSON:\n\n"
-                + json.dumps(context, indent=2)
-                + "\n\nGenerate this week's dashboard content."
-            ),
-        }],
+        messages=[{"role": "user", "content":
+                   "Channel snapshot JSON:\n\n" + json.dumps(context, indent=2)
+                   + "\n\nWrite this week's dashboard content."}],
     )
-    text = msg.content[0].text.strip()
-    # Tolerate code fences
-    if text.startswith("```"):
-        text = text.strip("`")
-        if text.lower().startswith("json"):
-            text = text[4:]
-        text = text.strip()
+    if resp.stop_reason == "refusal":
+        raise RuntimeError("Claude declined the request")
+    text = next((b.text for b in resp.content if b.type == "text"), "")
     return json.loads(text)
+
+
+# ---------------------------------------------------------------------------
+# Demo data (design preview with no APIs)
+# ---------------------------------------------------------------------------
+
+def demo_inputs(today: date) -> tuple[dict, list[dict], dict]:
+    snap = load_json(OUT_JSON, {})
+    subs, views = snap.get("subs", 1350), snap.get("views", 81315)
+    titles = ["We Tried Escaping the World's DUMBEST Escape Room! (Gmod)",
+              "FNAF but EVERYTHING is a Car (Gmod)", "Star Wars Clone Wars Battle (Gmod)",
+              "BeamNG Mega Ramp Challenge", "Brick Rigs Tank Wars", "Forza Horizon 5 Hoonigan Race",
+              "MechWarrior 5 First Mission", "Portal is SO Confusing", "Wobbly Life Jobs Speedrun",
+              "Retro Rewind Store Tour"]
+    videos = []
+    for i, t in enumerate(titles):
+        pub = datetime.combine(today - timedelta(days=4 + i * 7), datetime.min.time(), timezone.utc)
+        videos.append({"id": f"demo{i}", "title": t, "published": pub.isoformat().replace("+00:00", "Z"),
+                       "thumbnail": "assets/logo.png", "views": 29640 // (i + 1), "likes": 400 // (i + 1),
+                       "comments": 120 // (i + 1), "seconds": 60 if i in (3, 7) else 720,
+                       "is_short": i in (3, 7), "public": True})
+    data = {"title": "Zayden Gaming", "subs": subs, "views": views, "video_count": snap.get("video_count", 137),
+            "videos": videos}
+    days = [today - timedelta(days=28 - d) for d in range(28)]
+    analytics = {
+        "demo": True,
+        "long_form_hours_365": 3120.4, "shorts_hours_365": 210.5, "hours_split_known": True,
+        "shorts_views_90": 412000,
+        "last28": {"views": 21840, "watch_hours": 1105.2, "avg_view_seconds": 262, "avg_view_pct": 38.4,
+                   "subs_gained": 690, "subs_lost": 31, "likes": 2110, "comments": 540, "shares": 96},
+        "prev28": {"views": 14200, "watch_hours": 702.0, "avg_view_seconds": 240, "avg_view_pct": 35.1,
+                   "subs_gained": 310, "subs_lost": 18, "likes": 1300, "comments": 300, "shares": 51},
+        "daily": [{"day": d.isoformat(), "views": 500 + (i * 37 % 400) + i * 18, "subs": 10 + i % 9,
+                   "hours": 25 + i % 15} for i, d in enumerate(days)],
+        "traffic": [{"source": "Suggested next to other videos", "views": 9100, "pct": 41.7},
+                    {"source": "Home page & browse", "views": 6200, "pct": 28.4},
+                    {"source": "YouTube search", "views": 3100, "pct": 14.2},
+                    {"source": "Shorts feed", "views": 1900, "pct": 8.7},
+                    {"source": "Subscribers' feeds", "views": 1000, "pct": 4.6},
+                    {"source": "Links from other sites", "views": 540, "pct": 2.5}],
+        "top_videos_28": [{"id": f"demo{i}", "views": 8000 // (i + 1), "watch_hours": 400.0 / (i + 1),
+                           "avg_view_pct": 44.0 - i * 3, "subs_gained": 220 // (i + 1)} for i in range(5)],
+    }
+    comments = snap.get("recent_comments", [])
+    return data, comments, analytics
 
 
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
-def main():
-    data = fetch_channel_data()
+def format_updated(now_utc: datetime) -> str:
+    local = now_utc.astimezone(DISPLAY_TZ)
+    hour = local.strftime("%I").lstrip("0")
+    return local.strftime(f"%a %b %d · {hour}:%M %p %Z")
 
-    videos_sorted = sorted(data["videos"], key=lambda v: v["views"], reverse=True)
-    top_video = videos_sorted[0] if videos_sorted else None
-    # Separate "recent" top: best performer among the 50 newest uploads, so a
-    # fresh hit still gets the spotlight even when an old video holds the record.
-    RECENT_WINDOW = 50
-    newest = sorted(data["videos"], key=lambda v: v["published"], reverse=True)[:RECENT_WINDOW]
-    top_recent_video = max(newest, key=lambda v: v["views"]) if newest else None
-    recent_videos = sorted(data["videos"], key=lambda v: v["published"], reverse=True)[:10]
 
-    # Comments — use the videos we already pulled to map id -> title
-    yt = build("youtube", "v3", developerKey=YOUTUBE_API_KEY)
-    title_lookup = {v["id"]: v["title"] for v in data["videos"]}
-    recent_comments = fetch_recent_comments(yt, CHANNEL_ID, data["videos"], title_lookup, n=5)
+def publish_site(site_dir: Path) -> None:
+    site_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(OUT_HTML, site_dir / "index.html")
+    for f in STATIC_FILES:
+        shutil.copy2(ROOT / f, site_dir / f)
+    for d in STATIC_DIRS:
+        shutil.copytree(ROOT / d, site_dir / d, dirs_exist_ok=True)
 
-    level, cur_floor, next_floor, xp_pct = compute_level(data["subs"])
 
-    # Weekly deltas: compare against snapshot ~7 days old, not the prior run.
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--demo", action="store_true", help="sample data, no API calls, nothing saved but the page")
+    ap.add_argument("--site-dir", type=Path, help="copy the finished page and its files here")
+    args = ap.parse_args()
+
+    load_dotenv(ROOT / ".env")
     now_utc = datetime.now(timezone.utc)
-    history = load_weekly_history()
+    today = now_utc.astimezone(DISPLAY_TZ).date()
+    parent = load_json(PARENT_CHECKLIST, {})
+
+    if args.demo:
+        data, recent_comments, analytics = demo_inputs(today)
+    else:
+        from googleapiclient.discovery import build
+        from youtube_analytics import fetch_analytics
+
+        yt = build("youtube", "v3", developerKey=setting("YOUTUBE_API_KEY", required=True),
+                   cache_discovery=False)
+        data = fetch_channel_data(yt, setting("CHANNEL_ID", required=True))
+        recent_comments = fetch_recent_comments(yt, data["videos"], now_utc)
+        token = Path(setting("ANALYTICS_TOKEN_FILE", str(ROOT / "secrets" / "analytics_token.json")))
+        if not token.is_absolute():
+            token = ROOT / token
+        analytics = fetch_analytics(token, today)
+        print(f"INFO: real analytics {'ON' if analytics else 'OFF (using estimate)'}", file=sys.stderr)
+
+    videos = data["videos"]
+    by_views = sorted(videos, key=lambda v: v["views"], reverse=True)
+    by_date = sorted(videos, key=lambda v: v["published"], reverse=True)
+    top_video = by_views[0] if by_views else None
+    newest50 = by_date[:50]
+    top_recent_video = max(newest50, key=lambda v: v["views"]) if newest50 else None
+    title_of = {v["id"]: v for v in videos}
+
+    # Watch hours: real if we have the sign-in, otherwise the old rough estimate.
+    if analytics and analytics.get("long_form_hours_365") is not None:
+        watch_hours, hours_real = analytics["long_form_hours_365"], True
+    else:
+        watch_hours, hours_real = round(data["views"] * 0.033, 1), False
+    shorts_views = analytics.get("shorts_views_90") if analytics else None
+
+    # Attach titles/thumbnails to the analytics top-videos list.
+    if analytics and analytics.get("top_videos_28"):
+        for tv in analytics["top_videos_28"]:
+            v = title_of.get(tv["id"], {})
+            tv["title"] = v.get("title", "A video")
+            tv["thumbnail"] = v.get("thumbnail", "")
+    if analytics and analytics.get("daily"):
+        peak = max((d["views"] for d in analytics["daily"]), default=0) or 1
+        for d in analytics["daily"]:
+            d["pct"] = round(d["views"] / peak * 100, 1)
+            d["label"] = datetime.fromisoformat(d["day"]).strftime("%a %b %d")
+
+    history = load_json(WEEKLY_HISTORY, [])
     week_ago = find_week_ago_snapshot(history, now_utc)
-    dsubs_text, dsubs_cls = delta(data["subs"], week_ago["subs"] if week_ago else None)
-    dviews_text, dviews_cls = delta(data["views"], week_ago["views"] if week_ago else None)
-    dvid_text, dvid_cls = delta(data["video_count"], week_ago["video_count"] if week_ago else None)
+    wa = (lambda k: week_ago.get(k) if week_ago else None)
+    dsubs = delta(data["subs"], wa("subs"))
+    dviews = delta(data["views"], wa("views"))
+    dvid = delta(data["video_count"], wa("video_count"))
+    # Only compare hours against a snapshot of the same kind (real vs estimate).
+    dwatch = delta(watch_hours, wa("watch_hours") if week_ago and week_ago.get("hours_real", False) == hours_real
+                   else None, unit=" hrs")
 
-    # Coaching
-    try:
-        coach = coach_with_claude(data, week_ago)
-    except Exception as e:
-        print(f"WARN: Claude coaching failed ({e}) — using fallback quests", file=sys.stderr)
-        coach = {
-            "tagline": "Gamer · Creator · Level up every week",
-            "quests": [
-                {"icon": "🎯", "title": "Quest of the Week",
-                 "body": "Record one more Gmod Star Wars video this week — that's your biggest hit!",
-                 "why": "YouTube shows more of what's already working."},
-                {"icon": "⚡", "title": "Power-Up",
-                 "body": "Make your first 15 seconds super exciting — jump straight into the action.",
-                 "why": "People decide in the first few seconds whether to keep watching."},
-                {"icon": "🎮", "title": "Side Mission",
-                 "body": "Reply to every comment this week, even just with an emoji.",
-                 "why": "YouTube sees comments as a sign people love your channel."},
-            ],
-        }
-
-    # Watch hours — ESTIMATE ONLY (~2 min per lifetime view). The Data API has
-    # no watch-time metric; the real qualifying number (public long-form, last
-    # 12 months) needs the YouTube Analytics API / Studio. Labelled "est." in
-    # the UI and kept out of the pep talk so it's never presented as fact.
-    watch_hours = round(data["views"] * 0.033, 1)
-
-    dwatch_text, dwatch_cls = delta(
-        watch_hours,
-        week_ago.get("watch_hours") if week_ago else None,
-        unit=" hrs",
-    )
-
-    achievements = build_achievements(
-        data["subs"], data["views"], top_video["views"] if top_video else 0
-    )
-
-    # Monetization + next-up milestone tiles
-    monetization = build_monetization(data["subs"], watch_hours)
+    level, next_level_subs, xp_pct = compute_level(data["subs"])
+    monetization = build_monetization(data["subs"], watch_hours, hours_real, shorts_views, videos, today, parent)
     sub_goal = next_milestone(data["subs"], SUB_MILESTONES)
     view_goal = next_milestone(data["views"], VIEW_MILESTONES)
     milestones = {
-        "sub_goal": sub_goal,
-        "subs_to_go": max(0, sub_goal - data["subs"]),
-        "subs_pct": round(min(100.0, data["subs"] / sub_goal * 100), 1) if sub_goal else 100.0,
-        "sub_goal_label": fmt_int(sub_goal),
-        "view_goal": view_goal,
-        "views_to_go": max(0, view_goal - data["views"]),
-        "views_pct": round(min(100.0, data["views"] / view_goal * 100), 1) if view_goal else 100.0,
-        "view_goal_label": fmt_int(view_goal),
+        "sub_goal_label": fmt_int(sub_goal), "subs_to_go": max(0, sub_goal - data["subs"]),
+        "subs_pct": pct(data["subs"], sub_goal),
+        "view_goal_label": fmt_int(view_goal), "views_to_go": max(0, view_goal - data["views"]),
+        "views_pct": pct(data["views"], view_goal),
     }
 
-    # Coach pep-talk — same ~7-day window as the stat tiles. Watch hours are
-    # deliberately excluded because they're only an estimate.
-    pep_deltas = {
+    coach_context = {
+        "subs": data["subs"], "total_views": data["views"], "video_count": data["video_count"],
         "subs_change_7d": data["subs"] - week_ago["subs"] if week_ago else None,
         "views_change_7d": data["views"] - week_ago["views"] if week_ago else None,
-        "videos_change_7d": data["video_count"] - week_ago["video_count"] if week_ago else None,
-        "current_subs": data["subs"],
-        "current_views": data["views"],
-        "subs_to_next_milestone": milestones["subs_to_go"],
-        "next_milestone": sub_goal,
+        "top_5_videos": [{"title": v["title"], "views": v["views"]} for v in by_views[:5]],
+        "most_recent_5": [{"title": v["title"], "views": v["views"], "minutes": round(v["seconds"] / 60, 1),
+                           "short": v["is_short"]} for v in by_date[:5]],
+        "monetization": {
+            "subscribers_needed": YPP_SUBS, "watch_hours_needed": monetization["hours_goal"],
+            "watch_hours_now": watch_hours, "watch_hours_is_estimate": not hours_real,
+            "days_until_rules_double": monetization["days_left"] if monetization["before_change"] else None,
+            "hours_per_day_needed_before_deadline": monetization["per_day_needed"],
+            "uploads_last_90_days": monetization["uploads_90"],
+        },
+        "last_28_days": analytics.get("last28") if analytics else None,
+        "previous_28_days": analytics.get("prev28") if analytics else None,
+        "traffic_sources_28d": analytics.get("traffic") if analytics else None,
+        "top_videos_28d": [{"title": t["title"], "views": t["views"], "avg_percent_watched": t["avg_view_pct"],
+                            "subs_gained": t["subs_gained"]} for t in (analytics or {}).get("top_videos_28") or []],
     }
-    pep_talk = generate_pep_talk(Anthropic(api_key=ANTHROPIC_API_KEY), pep_deltas)
+    if args.demo:
+        coach = FALLBACK_COACH
+    else:
+        try:
+            coach = coach_with_claude(setting("CLAUDE_MODEL", "claude-opus-5-5"), coach_context)
+        except Exception as e:
+            print(f"WARN: Claude coaching failed ({e}) — using fallback quests", file=sys.stderr)
+            coach = FALLBACK_COACH
+
+    l28, p28 = (analytics or {}).get("last28"), (analytics or {}).get("prev28")
+
+    def change(key):
+        if not (l28 and p28) or not p28.get(key):
+            return None
+        return round((l28[key] - p28[key]) / p28[key] * 100)
 
     context = {
-        "last_updated": now_utc.astimezone(DISPLAY_TZ).strftime("%a %b %d · %-I:%M %p %Z"),
-        "tagline": coach["tagline"],
-        "subs": data["subs"],
-        "views": data["views"],
-        "video_count": data["video_count"],
-        "watch_hours": watch_hours,
-        "level": level,
-        "next_level_subs": next_floor,
-        "xp_percent": round(xp_pct, 1),
-        "delta_subs_text": dsubs_text, "delta_subs_class": dsubs_cls,
-        "delta_views_text": dviews_text, "delta_views_class": dviews_cls,
-        "delta_videos_text": dvid_text, "delta_videos_class": dvid_cls,
-        "delta_watch_text": dwatch_text, "delta_watch_class": dwatch_cls,
-        "quests": coach["quests"],
-        "top_video": top_video,
-        "top_recent_video": top_recent_video,
-        "recent_window": min(RECENT_WINDOW, len(data["videos"])),
-        "recent_videos": recent_videos[:10],
-        "achievements": achievements,
-        "monetization": monetization,
-        "milestones": milestones,
-        "pep_talk": pep_talk,
+        "last_updated": format_updated(now_utc),
+        "demo": args.demo,
+        "tagline": coach["tagline"], "pep_talk": coach["pep_talk"], "quests": coach["quests"],
+        "subs": data["subs"], "views": data["views"], "video_count": data["video_count"],
+        "watch_hours": watch_hours, "hours_real": hours_real,
+        "level": level, "next_level_subs": next_level_subs, "xp_percent": round(xp_pct, 1),
+        "delta_subs_text": dsubs[0], "delta_subs_class": dsubs[1],
+        "delta_views_text": dviews[0], "delta_views_class": dviews[1],
+        "delta_videos_text": dvid[0], "delta_videos_class": dvid[1],
+        "delta_watch_text": dwatch[0], "delta_watch_class": dwatch[1],
+        "top_video": top_video, "top_recent_video": top_recent_video,
+        "recent_window": min(50, len(videos)), "recent_videos": by_date[:10],
+        "achievements": build_achievements(data["subs"], data["views"], top_video["views"] if top_video else 0),
+        "monetization": monetization, "milestones": milestones,
         "recent_comments": recent_comments,
+        "analytics": analytics,
+        "change": {k: change(k) for k in ("views", "watch_hours", "subs_gained", "avg_view_pct")},
     }
 
-    env = Environment(
-        loader=FileSystemLoader(str(TEMPLATE_DIR)),
-        autoescape=select_autoescape(["html", "j2"]),
-    )
+    env = Environment(loader=FileSystemLoader(str(TEMPLATE_DIR)), autoescape=select_autoescape(["html", "j2"]))
     env.filters["commas"] = lambda n: f"{int(n):,}"
-    tpl = env.get_template("index.html.j2")
-    OUT_HTML.write_text(tpl.render(**context), encoding="utf-8")
+    env.filters["mmss"] = lambda s: f"{int(s) // 60}:{int(s) % 60:02d}"
+    page = env.get_template("index.html.j2").render(**context)
 
-    snapshot = {
+    if args.demo:
+        demo_dir = args.site_dir or (ROOT / "_demo")
+        demo_dir.mkdir(parents=True, exist_ok=True)
+        (demo_dir / "index.html").write_text(page, encoding="utf-8")
+        for f in STATIC_FILES:
+            shutil.copy2(ROOT / f, demo_dir / f)
+        for d in STATIC_DIRS:
+            shutil.copytree(ROOT / d, demo_dir / d, dirs_exist_ok=True)
+        print(f"Demo page written to {demo_dir / 'index.html'}")
+        return
+
+    OUT_HTML.write_text(page, encoding="utf-8")
+    OUT_JSON.write_text(json.dumps({
         "generated_at": now_utc.isoformat(),
-        "subs": data["subs"],
-        "views": data["views"],
-        "video_count": data["video_count"],
-        "watch_hours": watch_hours,
+        "subs": data["subs"], "views": data["views"], "video_count": data["video_count"],
+        "watch_hours": watch_hours, "hours_real": hours_real,
         "top_video_id": top_video["id"] if top_video else None,
-        "top_video_views": top_video["views"] if top_video else 0,
-        "top_recent_video_id": top_recent_video["id"] if top_recent_video else None,
-        "top_recent_video_views": top_recent_video["views"] if top_recent_video else 0,
-        "monetization": monetization,
-        "milestones": milestones,
-        "pep_talk": pep_talk,
-        "recent_comments": recent_comments,
-    }
-    OUT_JSON.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
+        "monetization": monetization, "milestones": milestones,
+        "pep_talk": coach["pep_talk"], "recent_comments": recent_comments,
+        "analytics": analytics,
+    }, indent=2), encoding="utf-8")
 
-    # Append a lean snapshot to weekly_history.json (capped) so future runs can
-    # compute true 7-day deltas instead of "since last run" deltas.
-    history.append({
-        "generated_at": now_utc.isoformat(),
-        "subs": data["subs"],
-        "views": data["views"],
-        "video_count": data["video_count"],
-        "watch_hours": watch_hours,
-    })
-    history = history[-WEEKLY_HISTORY_CAP:]
-    WEEKLY_HISTORY.write_text(json.dumps(history, indent=2), encoding="utf-8")
+    history.append({"generated_at": now_utc.isoformat(), "subs": data["subs"], "views": data["views"],
+                    "video_count": data["video_count"], "watch_hours": watch_hours, "hours_real": hours_real})
+    WEEKLY_HISTORY.write_text(json.dumps(history[-WEEKLY_HISTORY_CAP:], indent=2), encoding="utf-8")
 
-    print(f"OK — subs={data['subs']} views={data['views']} level={level}")
+    if args.site_dir:
+        publish_site(args.site_dir.expanduser())
+
+    print(f"OK — subs={data['subs']} views={data['views']} watch_hours={watch_hours} "
+          f"({'real' if hours_real else 'estimate'}) level={level}")
 
 
 if __name__ == "__main__":

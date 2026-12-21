@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh Zayden's YouTube dashboard every evening
+
+[Timer]
+# Server clock is Pacific. Persistent=true catches up after a power cut.
+OnCalendar=*-*-* 19:00
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

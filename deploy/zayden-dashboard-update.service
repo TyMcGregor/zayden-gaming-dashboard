@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh Zayden's YouTube dashboard
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/zayden-gaming-dashboard
+ExecStart=%h/zayden-gaming-dashboard/.venv/bin/python scripts/update.py --site-dir %h/zayden-dashboard-site
